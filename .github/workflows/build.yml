@@ -5,11 +5,21 @@ on:
   push:
     branches: [main, master]
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - name: Descomprimir el proyecto si se subio como .zip
+        run: |
+          for z in ./*.zip; do
+            [ -e "$z" ] && unzip -o -q "$z" && echo "Descomprimido: $z"
+          done
+          true
 
       - uses: actions/setup-java@v4
         with:
@@ -22,19 +32,30 @@ jobs:
 
       - name: Compilar APK
         run: |
+          set -o pipefail
           F=$(find . -name settings.gradle.kts | head -1)
           if [ -z "$F" ]; then
-            echo "ERROR: no encuentro settings.gradle.kts. Estos son los archivos del repositorio:"
-            ls -R . | head -60
+            echo "ERROR: no encuentro settings.gradle.kts. Archivos del repositorio:" | tee "$GITHUB_WORKSPACE/build.log"
+            ls -R . | head -60 | tee -a "$GITHUB_WORKSPACE/build.log"
             exit 1
           fi
           DIR=$(dirname "$F")
           echo "Proyecto encontrado en: $DIR"
           cd "$DIR"
-          gradle assembleDebug --no-daemon --stacktrace
+          gradle assembleDebug --no-daemon --stacktrace 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
 
-      - uses: actions/upload-artifact@v4
+      - name: Guardar registro de compilacion
+        if: always()
+        uses: softprops/action-gh-release@v2
         with:
-          name: LilBoybot-apk
-          path: "**/app-debug.apk"
-     
+          tag_name: log-${{ github.run_number }}
+          name: Registro de compilacion ${{ github.run_number }}
+          prerelease: true
+          files: build.log
+
+      - name: Publicar APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: LilBoybot APK ${{ github.run_number }}
+          files: "**/app-debug.apk"
